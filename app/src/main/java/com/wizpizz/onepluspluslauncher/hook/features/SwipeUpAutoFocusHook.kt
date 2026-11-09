@@ -85,8 +85,10 @@ object SwipeUpAutoFocusHook {
                 val view = instance as? android.view.View ?: return@after
                 val launcher = HookUtils.getLauncherFromContext(view.context, classLoader) ?: return@after
                 val searchModeActive = HookUtils.isSearchModeActive(launcher, classLoader)
-                if (now - lastSwipeFocusAt < 800L && searchModeActive) {
-                    Log.d(TAG, "[AutoFocus] Skipping duplicate swipe focus")
+                if (searchModeActive) {
+                    // Search mode came up on swipe start; the drawer has now settled, so this is
+                    // the reliable moment to confirm the box (not the drawer) has the keyboard.
+                    HookUtils.ensureSearchInputFocused(launcher, classLoader)
                     return@after
                 }
                 if (!searchModeActive) {

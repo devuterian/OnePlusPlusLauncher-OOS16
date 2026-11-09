@@ -317,6 +317,14 @@ object HookUtils {
             if (!isSearchUiInEditState(searchUiManager)) {
                 if (enterSearchMode(searchUiManager)) {
                     Log.d(TAG, "[AutoFocus] Entered drawer search mode")
+                    // The launcher shows the keyboard here but can leave focus on the drawer while
+                    // it is still animating in. The IME then sends key events instead of editing the
+                    // box: letters reach the box through type-to-search, Backspace does nothing.
+                    // Check once the drawer is visible and hand focus to the box if it is missing.
+                    val anchor = (editText ?: appsView as? android.view.View) ?: return
+                    for (delay in longArrayOf(150L, 450L)) {
+                        anchor.postDelayed({ ensureSearchInputFocused(launcherInstance, appClassLoader) }, delay)
+                    }
                     return
                 }
             }
@@ -350,6 +358,39 @@ object HookUtils {
         } catch (e: Throwable) {
             Log.e(TAG, "[AutoFocus] Error during gentle focus logic: ${e.message}")
         }
+    }
+
+    /**
+     * Makes sure the drawer search box owns focus and the keyboard while search mode is on.
+     * Does nothing when the box already is the IME target, so it is safe to call repeatedly.
+     */
+    fun ensureSearchInputFocused(
+        launcherInstance: Any,
+        appClassLoader: ClassLoader
+    ): Boolean {
+        val searchUiManager = getSearchUiManager(launcherInstance, appClassLoader) ?: return false
+        if (!isSearchUiInEditState(searchUiManager)) return false
+        val appsView = try {
+            LAUNCHER_CLASS.toClass(appClassLoader).field { name = "mAppsView" }
+                .get(instance = launcherInstance).any()
+        } catch (_: Throwable) {
+            null
+        }
+        val editText = resolveSearchEditText(searchUiManager, appsView ?: searchUiManager) ?: return false
+        if (!editText.isShown || !editText.hasWindowFocus()) return false
+
+        val imm = editText.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+            as? android.view.inputmethod.InputMethodManager ?: return false
+        if (editText.isFocused && imm.isActive(editText)) return true
+
+        editText.isFocusable = true
+        editText.isFocusableInTouchMode = true
+        editText.showSoftInputOnFocus = true
+        if (!editText.isFocused) editText.requestFocus()
+        editText.setSelection(editText.text?.length ?: 0)
+        imm.showSoftInput(editText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        Log.d(TAG, "[AutoFocus] Search box focus restored (focused=${editText.isFocused}, imeTarget=${imm.isActive(editText)})")
+        return true
     }
 
     fun isSearchModeActive(
