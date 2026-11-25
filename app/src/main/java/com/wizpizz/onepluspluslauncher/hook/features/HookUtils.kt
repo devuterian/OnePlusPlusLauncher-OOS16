@@ -435,6 +435,16 @@ object HookUtils {
             }
             searchList.visibility = android.view.View.VISIBLE
             searchList.alpha = 1f
+            // The empty-query shortcuts are filled by the same call the text watcher makes for an
+            // empty box; the keyboard path would only run it once the drawer has settled.
+            callFirstQuietly(searchUiManager, listOf("clearSearchResult"))
+            // The list normally sits just above the search box at the bottom of the drawer, which is
+            // still below the screen while the finger drags. Keep it at the top of the drawer, as the
+            // app grid would be; the keyboard animation then slides it down above the box.
+            for (holderName in listOf("getSearchAdapterHolder", "getSearchAdapterHolderForAnimate")) {
+                val holder = findMethodQuietly(appsView.javaClass, listOf(holderName))?.invoke(appsView) ?: continue
+                (findFieldByName(holder, "mRecyclerView") as? android.view.View)?.translationY = 0f
+            }
             Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
             true
         } catch (e: Throwable) {
@@ -463,6 +473,18 @@ object HookUtils {
             ?: launcherInstance.current().method { name = "getAppsView" }.call()
     } catch (_: Throwable) {
         null
+    }
+
+    private fun findFieldByName(target: Any, name: String): Any? {
+        var current: Class<*>? = target.javaClass
+        while (current != null && current != Any::class.java) {
+            try {
+                return current.getDeclaredField(name).apply { isAccessible = true }.get(target)
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
     }
 
     private fun findViewByName(root: Any, idName: String): android.view.View? {
