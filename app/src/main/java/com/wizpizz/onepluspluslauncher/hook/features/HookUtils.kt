@@ -393,6 +393,100 @@ object HookUtils {
         return true
     }
 
+    /**
+     * Switches the closed drawer to its search page instantly, before the launcher builds the
+     * opening animation, so the search box and its shortcuts (not the app grid) follow the finger.
+     *
+     * Same steps as LauncherAppsSearchContainerLayout.onSearchBarClickInternal minus the keyboard,
+     * then OplusLauncherAllAppsContainerView.animateForSearch(true) jumped to its end. With the grid
+     * hidden and the search list showing, OplusAllAppsTransitionController.setStateWithAnimation
+     * skips its own grid fade-in, so nothing races. Closing the drawer resets this through the
+     * launcher's own reset() -> resetSearch().
+     */
+    fun prepareSearchPageBeforeOpen(launcherInstance: Any, appClassLoader: ClassLoader): Boolean {
+        val appsView = getAppsView(launcherInstance, appClassLoader) ?: return false
+        val searchUiManager = resolveSearchUiManager(appsView) ?: return false
+        val boolType = Boolean::class.javaPrimitiveType!!
+        val hasEntered = findMethodQuietly(appsView.javaClass, listOf("hasEnterSearchMode"))
+        if (hasEntered == null || hasEntered.invoke(appsView) == true) return false
+        val animateForSearch = findMethodQuietly(appsView.javaClass) {
+            it.name == "animateForSearch" && it.parameterTypes.size == 4 &&
+                it.parameterTypes[0] == boolType && it.parameterTypes[3] == boolType
+        } ?: return false
+        val searchList = (findViewByName(appsView, "all_apps_search") ?: return false)
+        val content = (findViewByName(appsView, "all_apps_content") ?: return false)
+
+        return try {
+            callFirstQuietly(appsView, listOf("cancelSearchAnimations"))
+            callFirstQuietly(searchUiManager, listOf("animateSearchBoxAndColorFilterHorizontally"), true, params = arrayOf(boolType))
+            if (!callFirstQuietly(appsView, listOf("onEnterSearchMode"))) return false
+            callFirstQuietly(appsView, listOf("setupSearchHolder"))
+            updateSearchListPosition(searchUiManager, launcherInstance, appsView, appClassLoader)
+
+            // Let the launcher record search mode (mHasEnterSearchMode, work tab) itself, then stop
+            // its fades and pin the end values: grid hidden (not touchable), search list shown.
+            animateForSearch.invoke(appsView, true, null, null, false)
+            callFirstQuietly(appsView, listOf("cancelSearchAnimations"))
+            content.alpha = 0f
+            content.visibility = android.view.View.INVISIBLE
+            findViewByName(appsView, "fast_scroller")?.let {
+                it.alpha = 0f
+                it.visibility = android.view.View.GONE
+            }
+            searchList.visibility = android.view.View.VISIBLE
+            searchList.alpha = 1f
+            Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
+            true
+        } catch (e: Throwable) {
+            Log.d(TAG, "[AutoFocus] prepareSearchPageBeforeOpen failed: ${e.cause?.message ?: e.message}")
+            false
+        }
+    }
+
+    /**
+     * Brings up the keyboard on a search page set up by [prepareSearchPageBeforeOpen], through the
+     * launcher's own tap path (it skips the page setup because search mode is already on), then
+     * double-checks that the box owns the keyboard.
+     */
+    fun openKeyboardOnPreparedSearch(launcherInstance: Any, appClassLoader: ClassLoader) {
+        val searchUiManager = getSearchUiManager(launcherInstance, appClassLoader) ?: return
+        enterSearchMode(searchUiManager)
+        val anchor = searchUiManager as? android.view.View ?: return
+        for (delay in longArrayOf(150L, 450L)) {
+            anchor.postDelayed({ ensureSearchInputFocused(launcherInstance, appClassLoader) }, delay)
+        }
+    }
+
+    private fun getAppsView(launcherInstance: Any, appClassLoader: ClassLoader): Any? = try {
+        LAUNCHER_CLASS.toClass(appClassLoader).field { name = "mAppsView" }
+            .get(instance = launcherInstance).any()
+            ?: launcherInstance.current().method { name = "getAppsView" }.call()
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun findViewByName(root: Any, idName: String): android.view.View? {
+        val view = root as? android.view.View ?: return null
+        val id = view.resources.getIdentifier(idName, "id", view.context.packageName)
+        return if (id == 0) null else view.findViewById(id)
+    }
+
+    private fun updateSearchListPosition(searchUiManager: Any, launcherInstance: Any, appsView: Any, appClassLoader: ClassLoader) {
+        val utils = "com.android.launcher3.allapps.search.SearchListUtils".toClassOrNull(appClassLoader) ?: return
+        val method = utils.declaredMethods.firstOrNull {
+            it.name == "updateSearchRecyclerViewTranslateY" && it.parameterTypes.size == 5
+        } ?: return
+        val holder = findMethodQuietly(appsView.javaClass, listOf("getSearchAdapterHolder"))?.invoke(appsView)
+        val holderForAnimate = findMethodQuietly(appsView.javaClass, listOf("getSearchAdapterHolderForAnimate"))?.invoke(appsView)
+        if (holder == null || holderForAnimate == null) return
+        try {
+            method.isAccessible = true
+            method.invoke(null, searchUiManager, launcherInstance, holder, holderForAnimate, -1f)
+        } catch (e: Throwable) {
+            Log.d(TAG, "[AutoFocus] updateSearchRecyclerViewTranslateY failed: ${e.cause?.message ?: e.message}")
+        }
+    }
+
     fun isSearchModeActive(
         launcherInstance: Any,
         appClassLoader: ClassLoader
