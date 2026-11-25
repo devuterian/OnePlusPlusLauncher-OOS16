@@ -443,9 +443,9 @@ object HookUtils {
             // is up (remembered from the last opening), so it rises with the finger straight to its
             // place above the keyboard and the keyboard animation has nothing left to move. Before the
             // first opening there is no remembered spot yet: use the top of the drawer.
-            // Hold it a little below that spot, so the launcher's own list spring (the one that runs
-            // with the keyboard) carries it the last stretch and it eases in instead of stopping dead.
-            val landing = 96f * (appsView as android.view.View).resources.displayMetrics.density
+            // Hold it a little below that spot; openKeyboardOnPreparedSearch glides it the last
+            // stretch as soon as the drawer settles, so it eases in instead of stopping dead.
+            val landing = LANDING_DP * (appsView as android.view.View).resources.displayMetrics.density
             searchRecyclerViews(appsView).forEachIndexed { i, rv ->
                 val settled = settledListY.getOrNull(i)
                 rv.translationY = when {
@@ -469,6 +469,18 @@ object HookUtils {
      */
     fun openKeyboardOnPreparedSearch(launcherInstance: Any, appClassLoader: ClassLoader) {
         val searchUiManager = getSearchUiManager(launcherInstance, appClassLoader) ?: return
+        // Finish the list's last stretch right away and before the keyboard starts (about 0.1 s later):
+        // once the list is on its spot, the launcher's slow list spring that runs with the keyboard
+        // has nothing to move; letting that spring carry it left a pause and a slow tail.
+        try {
+            val appsView = getAppsView(launcherInstance, appClassLoader)
+            if (appsView != null) searchRecyclerViews(appsView).forEachIndexed { i, rv ->
+                val target = settledListY.getOrNull(i) ?: return@forEachIndexed
+                if (rv.translationY != target) rv.animate().translationY(target).setDuration(LANDING_MS)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+            }
+        } catch (_: Throwable) {
+        }
         enterSearchMode(searchUiManager)
         val anchor = searchUiManager as? android.view.View ?: return
         for (delay in longArrayOf(150L, 450L)) {
@@ -477,6 +489,9 @@ object HookUtils {
         // Once the keyboard has finished sliding in, remember where the launcher put the list.
         anchor.postDelayed({ rememberSettledListY(launcherInstance, appClassLoader, anchor) }, 900L)
     }
+
+    private const val LANDING_DP = 16f
+    private const val LANDING_MS = 90L
 
     /** Search list translationY (search holder, animate holder) with the keyboard up, from the last opening. */
     @Volatile
