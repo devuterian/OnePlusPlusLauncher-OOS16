@@ -438,12 +438,13 @@ object HookUtils {
             // The empty-query shortcuts are filled by the same call the text watcher makes for an
             // empty box; the keyboard path would only run it once the drawer has settled.
             callFirstQuietly(searchUiManager, listOf("clearSearchResult"))
-            // The list normally sits just above the search box at the bottom of the drawer, which is
-            // still below the screen while the finger drags. Keep it at the top of the drawer, as the
-            // app grid would be; the keyboard animation then slides it down above the box.
-            for (holderName in listOf("getSearchAdapterHolder", "getSearchAdapterHolderForAnimate")) {
-                val holder = findMethodQuietly(appsView.javaClass, listOf(holderName))?.invoke(appsView) ?: continue
-                (findFieldByName(holder, "mRecyclerView") as? android.view.View)?.translationY = 0f
+            // Without the keyboard the list sits just above the search box at the bottom of the drawer,
+            // still below the screen while the finger drags. Put it where it ends up once the keyboard
+            // is up (remembered from the last opening), so it rises with the finger straight to its
+            // place above the keyboard and the keyboard animation has nothing left to move. Before the
+            // first opening there is no remembered spot yet: use the top of the drawer.
+            searchRecyclerViews(appsView).forEachIndexed { i, rv ->
+                rv.translationY = settledListY.getOrNull(i) ?: 0f
             }
             Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
             true
@@ -465,7 +466,33 @@ object HookUtils {
         for (delay in longArrayOf(150L, 450L)) {
             anchor.postDelayed({ ensureSearchInputFocused(launcherInstance, appClassLoader) }, delay)
         }
+        // Once the keyboard has finished sliding in, remember where the launcher put the list.
+        anchor.postDelayed({ rememberSettledListY(launcherInstance, appClassLoader, anchor) }, 900L)
     }
+
+    /** Search list translationY (search holder, animate holder) with the keyboard up, from the last opening. */
+    @Volatile
+    private var settledListY: List<Float> = emptyList()
+
+    private fun rememberSettledListY(launcherInstance: Any, appClassLoader: ClassLoader, anchor: android.view.View) {
+        try {
+            val imeUp = anchor.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+            if (!imeUp || !isSearchModeActive(launcherInstance, appClassLoader)) return
+            val appsView = getAppsView(launcherInstance, appClassLoader) ?: return
+            val ys = searchRecyclerViews(appsView).map { it.translationY }
+            if (ys.isNotEmpty() && ys.any { it != 0f }) {
+                settledListY = ys
+                Log.d(TAG, "[AutoFocus] Remembered search list position $ys")
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun searchRecyclerViews(appsView: Any): List<android.view.View> =
+        listOf("getSearchAdapterHolder", "getSearchAdapterHolderForAnimate").mapNotNull { name ->
+            val holder = findMethodQuietly(appsView.javaClass, listOf(name))?.invoke(appsView) ?: return@mapNotNull null
+            findFieldByName(holder, "mRecyclerView") as? android.view.View
+        }
 
     private fun getAppsView(launcherInstance: Any, appClassLoader: ClassLoader): Any? = try {
         LAUNCHER_CLASS.toClass(appClassLoader).field { name = "mAppsView" }
