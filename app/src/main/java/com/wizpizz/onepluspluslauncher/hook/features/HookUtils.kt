@@ -443,17 +443,22 @@ object HookUtils {
             // is up (remembered from the last opening), so it rises with the finger straight to its
             // place above the keyboard and the keyboard animation has nothing left to move. Before the
             // first opening there is no remembered spot yet: use the top of the drawer.
-            // Hold it a little below that spot; openKeyboardOnPreparedSearch glides it the last
-            // stretch as soon as the drawer settles, so it eases in instead of stopping dead.
+            // Hold it a little below that spot and let followDrawerProgress close the gap frame by
+            // frame with the drawer, so both stop together on the drawer's own easing: no separate
+            // landing step, no pause and no dead stop.
             val landing = LANDING_DP * (appsView as android.view.View).resources.displayMetrics.density
+            val following = mutableListOf<Pair<android.view.View, Float>>()
             searchRecyclerViews(appsView).forEachIndexed { i, rv ->
                 val settled = settledListY.getOrNull(i)
-                rv.translationY = when {
-                    settled == null -> 0f
-                    settled == 0f -> 0f
-                    else -> settled + landing
+                if (settled == null || settled == 0f) {
+                    rv.translationY = 0f
+                } else {
+                    rv.translationY = settled + landing
+                    following += rv to settled
                 }
             }
+            followLanding = landing
+            followingLists = following
             Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
             true
         } catch (e: Throwable) {
@@ -469,9 +474,10 @@ object HookUtils {
      */
     fun openKeyboardOnPreparedSearch(launcherInstance: Any, appClassLoader: ClassLoader) {
         val searchUiManager = getSearchUiManager(launcherInstance, appClassLoader) ?: return
-        // Finish the list's last stretch right away and before the keyboard starts (about 0.1 s later):
-        // once the list is on its spot, the launcher's slow list spring that runs with the keyboard
-        // has nothing to move; letting that spring carry it left a pause and a slow tail.
+        // The drawer has settled, so the list should already be on its spot (followDrawerProgress).
+        // If a frame was missed, finish quickly before the keyboard starts: once the list is on its
+        // spot, the launcher's slow list spring that runs with the keyboard has nothing to move.
+        followingLists = emptyList()
         try {
             val appsView = getAppsView(launcherInstance, appClassLoader)
             if (appsView != null) searchRecyclerViews(appsView).forEachIndexed { i, rv ->
@@ -490,8 +496,25 @@ object HookUtils {
         anchor.postDelayed({ rememberSettledListY(launcherInstance, appClassLoader, anchor) }, 900L)
     }
 
-    private const val LANDING_DP = 16f
+    private const val LANDING_DP = 40f
     private const val LANDING_MS = 90L
+
+    @Volatile
+    private var followingLists: List<Pair<android.view.View, Float>> = emptyList()
+    @Volatile
+    private var followLanding = 0f
+
+    /**
+     * Called for every drawer progress frame (1 = closed, 0 = open) while a prepared page opens:
+     * the list's remaining gap to its keyboard-up spot shrinks with the drawer and reaches zero
+     * on the same frame the drawer arrives.
+     */
+    fun followDrawerProgress(progress: Float) {
+        val lists = followingLists
+        if (lists.isEmpty()) return
+        val p = progress.coerceIn(0f, 1f)
+        for ((rv, settled) in lists) rv.translationY = settled + followLanding * p
+    }
 
     /** Search list translationY (search holder, animate holder) with the keyboard up, from the last opening. */
     @Volatile

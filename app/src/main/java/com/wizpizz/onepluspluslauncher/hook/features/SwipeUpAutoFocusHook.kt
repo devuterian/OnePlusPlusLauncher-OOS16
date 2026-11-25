@@ -75,6 +75,21 @@ object SwipeUpAutoFocusHook {
         }
         val (build, progressGetter, launcherField, allAppsField) = targets
 
+        // Every drawer frame: let a prepared search list close its last gap together with the drawer.
+        try {
+            Class.forName(TRANSITION_CONTROLLER_CLASS, false, appClassLoader)
+                .getDeclaredMethod("setProgress", Float::class.javaPrimitiveType).hook {
+                    after {
+                        try {
+                            HookUtils.followDrawerProgress(args.getOrNull(0) as? Float ?: return@after)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+        } catch (e: Throwable) {
+            Log.d(TAG, "[AutoFocus] setProgress hook unavailable: $e")
+        }
+
         build.hook {
             before {
                 try {
