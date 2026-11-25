@@ -443,8 +443,16 @@ object HookUtils {
             // is up (remembered from the last opening), so it rises with the finger straight to its
             // place above the keyboard and the keyboard animation has nothing left to move. Before the
             // first opening there is no remembered spot yet: use the top of the drawer.
+            // Hold it a little below that spot, so the launcher's own list spring (the one that runs
+            // with the keyboard) carries it the last stretch and it eases in instead of stopping dead.
+            val landing = 96f * (appsView as android.view.View).resources.displayMetrics.density
             searchRecyclerViews(appsView).forEachIndexed { i, rv ->
-                rv.translationY = settledListY.getOrNull(i) ?: 0f
+                val settled = settledListY.getOrNull(i)
+                rv.translationY = when {
+                    settled == null -> 0f
+                    settled == 0f -> 0f
+                    else -> settled + landing
+                }
             }
             Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
             true
