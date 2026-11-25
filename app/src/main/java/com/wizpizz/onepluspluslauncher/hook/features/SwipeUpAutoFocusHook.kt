@@ -3,12 +3,9 @@ package com.wizpizz.onepluspluslauncher.hook.features
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowInsets
-import com.highcapable.yukihookapi.hook.factory.field
 import com.highcapable.yukihookapi.hook.factory.method
 import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.highcapable.yukihookapi.hook.type.java.IntType
-import com.wizpizz.onepluspluslauncher.hook.features.HookUtils.LAUNCHER_CLASS
-import com.wizpizz.onepluspluslauncher.hook.features.HookUtils.LAUNCHER_STATE_CLASS
 import com.wizpizz.onepluspluslauncher.hook.features.HookUtils.PREF_AUTO_FOCUS_SEARCH_SWIPE
 import com.wizpizz.onepluspluslauncher.hook.features.HookUtils.TAG
 
@@ -32,42 +29,17 @@ object SwipeUpAutoFocusHook {
     
     fun apply(packageParam: PackageParam) {
         packageParam.apply {
-            hookStateSetStart()
             hookScrollUpEnd()
             hookSearchBackKey()
             hookImeHiddenReset()
         }
     }
 
-    private fun PackageParam.hookStateSetStart() {
-        val launcherClass = LAUNCHER_CLASS.toClassOrNull(appClassLoader) ?: return
-        val launcherStateClass = LAUNCHER_STATE_CLASS.toClassOrNull(appClassLoader) ?: return
-
-        launcherClass.method {
-            name = "onStateSetStart"
-            param(launcherStateClass, launcherStateClass)
-        }?.hook {
-            after {
-                if (!prefs.getBoolean(PREF_AUTO_FOCUS_SEARCH_SWIPE, true)) return@after
-                if (!isAllAppsState(args.getOrNull(1), appClassLoader)) return@after
-
-                val classLoader = appClassLoader ?: return@after
-                val launcher = instance
-                val view = launcher as? android.view.View
-                val now = System.currentTimeMillis()
-                if (now - lastSwipeFocusAt < 800L) return@after
-                lastSwipeFocusAt = now
-                HookUtils.drawerOpenTime = now
-
-                // Enter search mode on the same frame the drawer starts opening, so the full app
-                // grid never flashes before switching to the search layout.
-                if (!HookUtils.isRedirectInProgress()) {
-                    Log.d(TAG, "[AutoFocus] Entering search mode via onStateSetStart")
-                    HookUtils.focusSearchInputOnce(launcher, classLoader)
-                }
-            }
-        } ?: Log.d(TAG, "[AutoFocus] onStateSetStart with two params not found")
-    }
+    // Search mode is entered only once the drawer has finished opening (onScrollUpEnd), the same
+    // moment a tap on the search bar would. ColorOS 17 animates the search bar (alpha 0, scale 0.8)
+    // and the app grid while the drawer opens; entering search mode on the first frame of that
+    // animation (Launcher.onStateSetStart) raced it: the search bar stayed hidden, the app grid faded
+    // out but kept taking touches, and the keyboard opened before the box could take focus.
 
     private fun PackageParam.hookScrollUpEnd() {
         OPLUS_ALL_APPS_CONTAINER_CLASS.toClassOrNull(appClassLoader)?.method {
@@ -86,17 +58,15 @@ object SwipeUpAutoFocusHook {
                 val launcher = HookUtils.getLauncherFromContext(view.context, classLoader) ?: return@after
                 val searchModeActive = HookUtils.isSearchModeActive(launcher, classLoader)
                 if (searchModeActive) {
-                    // Search mode came up on swipe start; the drawer has now settled, so this is
-                    // the reliable moment to confirm the box (not the drawer) has the keyboard.
+                    // Already searching (e.g. returning to a drawer left in search mode): only make
+                    // sure the box, not the drawer, owns the keyboard.
                     HookUtils.ensureSearchInputFocused(launcher, classLoader)
                     return@after
                 }
-                if (!searchModeActive) {
-                    lastSwipeFocusAt = now
-                    HookUtils.drawerOpenTime = now
-                    Log.d(TAG, "[AutoFocus] Fallback search mode via onScrollUpEnd")
-                    HookUtils.focusSearchInputOnce(launcher, classLoader)
-                }
+                lastSwipeFocusAt = now
+                HookUtils.drawerOpenTime = now
+                Log.d(TAG, "[AutoFocus] Entering search mode via onScrollUpEnd")
+                HookUtils.focusSearchInputOnce(launcher, classLoader)
             }
         } ?: Log.d(TAG, "[AutoFocus] onScrollUpEnd not found")
     }
@@ -162,16 +132,5 @@ object SwipeUpAutoFocusHook {
                 }
             }
         } ?: Log.d(TAG, "[AutoFocus] dispatchApplyWindowInsets not found")
-    }
-
-    private fun isAllAppsState(targetState: Any?, classLoader: ClassLoader?): Boolean {
-        if (targetState == null || classLoader == null) return false
-        val launcherStateClass = LAUNCHER_STATE_CLASS.toClassOrNull(classLoader) ?: return false
-        val allAppsState = try {
-            launcherStateClass.field { name = "ALL_APPS" }.get().any()
-        } catch (_: Throwable) {
-            null
-        }
-        return targetState == allAppsState
     }
 }
