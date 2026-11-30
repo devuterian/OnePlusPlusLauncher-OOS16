@@ -81,7 +81,10 @@ object SwipeUpAutoFocusHook {
                 .getDeclaredMethod("setProgress", Float::class.javaPrimitiveType).hook {
                     after {
                         try {
-                            HookUtils.followDrawerProgress(args.getOrNull(0) as? Float ?: return@after)
+                            if (HookUtils.followDrawerProgress(args.getOrNull(0) as? Float ?: return@after)) {
+                                // Drawer let go halfway and fell back closed: forget the prepared page.
+                                searchPagePrepared = false
+                            }
                         } catch (_: Throwable) {
                         }
                     }

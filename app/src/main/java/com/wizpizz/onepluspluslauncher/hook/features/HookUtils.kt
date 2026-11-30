@@ -458,6 +458,7 @@ object HookUtils {
                 }
             }
             followLanding = landing
+            followSawOpening = false
             followingLists = following
             Log.d(TAG, "[AutoFocus] Search page prepared before drawer opens")
             true
@@ -478,6 +479,7 @@ object HookUtils {
         // If a frame was missed, finish quickly before the keyboard starts: once the list is on its
         // spot, the launcher's slow list spring that runs with the keyboard has nothing to move.
         followingLists = emptyList()
+        followSawOpening = false
         try {
             val appsView = getAppsView(launcherInstance, appClassLoader)
             if (appsView != null) searchRecyclerViews(appsView).forEachIndexed { i, rv ->
@@ -503,17 +505,29 @@ object HookUtils {
     private var followingLists: List<Pair<android.view.View, Float>> = emptyList()
     @Volatile
     private var followLanding = 0f
+    /** True once a drawer frame below "closed" was seen after the page was prepared. */
+    @Volatile
+    private var followSawOpening = false
 
     /**
      * Called for every drawer progress frame (1 = closed, 0 = open) while a prepared page opens:
      * the list's remaining gap to its keyboard-up spot shrinks with the drawer and reaches zero
      * on the same frame the drawer arrives.
      */
-    fun followDrawerProgress(progress: Float) {
+    fun followDrawerProgress(progress: Float): Boolean {
         val lists = followingLists
-        if (lists.isEmpty()) return
+        if (lists.isEmpty()) return false
         val p = progress.coerceIn(0f, 1f)
+        // Released halfway: the drawer went back to closed without ever finishing (onScrollUpEnd
+        // would have cleared this). Drop the prepared state so it cannot leak into the next frames.
+        if (followSawOpening && p >= 0.999f) {
+            followingLists = emptyList()
+            followSawOpening = false
+            return true
+        }
+        if (p < 0.99f) followSawOpening = true
         for ((rv, settled) in lists) rv.translationY = settled + followLanding * p
+        return false
     }
 
     /** Search list translationY (search holder, animate holder) with the keyboard up, from the last opening. */
