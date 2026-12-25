@@ -9,16 +9,17 @@ on:
 
 jobs:
   sync-readme:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.fork
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
     - name: Checkout main repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
 
     - name: Checkout Xposed-Modules-Repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
       with:
         repository: Xposed-Modules-Repo/com.wizpizz.onepluspluslauncher
         token: ${{ secrets.XPOSED_REPO_TOKEN }}
