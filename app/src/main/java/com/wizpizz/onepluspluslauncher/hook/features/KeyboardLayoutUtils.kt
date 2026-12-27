@@ -1,5 +1,7 @@
 package com.wizpizz.onepluspluslauncher.hook.features
 
+import java.text.Normalizer
+
 /**
  * Converts between Hangul and the QWERTY keys used to type it on a Dubeolsik keyboard.
  * "네이버" <-> "spdlqj", "쿠팡" <-> "znvkd". Shifted keys collapse to lowercase so
@@ -50,6 +52,20 @@ internal object KeyboardLayoutUtils {
     )
     private val finalSplit: Map<Char, Pair<Char, Char>> =
         finalPairs.entries.associate { (pair, combined) -> combined to (pair[0] to pair[1]) }
+
+    /** Compose decomposed syllables, then map any unpaired modern jamo to keyboard jamo. */
+    fun composeHangul(text: String): String {
+        if (text.none { it in '\u1100'..'\u11C2' }) return text
+        val composed = Normalizer.normalize(text, Normalizer.Form.NFC)
+        return buildString(composed.length) {
+            for (ch in composed) append(when (ch) {
+                in '\u1100'..'\u1112' -> CHO[ch - '\u1100']
+                in '\u1161'..'\u1175' -> JUNG[ch - '\u1161']
+                in '\u11A8'..'\u11C2' -> JONG[ch - '\u11A7'][0]
+                else -> ch
+            })
+        }
+    }
 
     fun isHangul(ch: Char): Boolean =
         ch.code in HANGUL_BASE..HANGUL_END || ch in 'ㄱ'..'ㅣ'

@@ -67,17 +67,24 @@ internal object AppSearchEngine {
 
     class Entry(
         val id: String,
-        label: String,
+        val label: String,
         englishLabel: String?,
         packageName: String
     ) {
-        val label: String = label
-        val labelNorm = normalize(label)
+        val searchLabel = KeyboardLayoutUtils.composeHangul(label)
+        val labelNorm = compact(searchLabel)
         val labelKeys = KeyboardLayoutUtils.toKeys(labelNorm)
         val labelIsHangul = KeyboardLayoutUtils.containsHangul(labelNorm)
-        val labelWords = words(label)
-        val englishNorm: String? = englishLabel?.let(::normalize)?.takeIf { it.isNotEmpty() && it != labelNorm }
-        val englishWords: List<String> = if (englishNorm != null && englishLabel != null) words(englishLabel) else emptyList()
+        val labelWords = words(searchLabel)
+        val englishNorm: String?
+        val englishWords: List<String>
+
+        init {
+            val english = englishLabel?.let(KeyboardLayoutUtils::composeHangul)
+            englishNorm = english?.let(::compact)?.takeIf { it.isNotEmpty() && it != labelNorm }
+            englishWords = if (englishNorm != null && english != null) words(english) else emptyList()
+        }
+
         val latinInitials: String = initialsOf(englishWords.ifEmpty { labelWords.filter { w -> w.all { !KeyboardLayoutUtils.isHangul(it) } } })
         val packageTokens: List<String> = packageName.lowercase()
             .split('.', '_')
@@ -125,7 +132,9 @@ internal object AppSearchEngine {
         return result
     }
 
-    fun normalize(text: String): String {
+    fun normalize(text: String): String = compact(KeyboardLayoutUtils.composeHangul(text))
+
+    private fun compact(text: String): String {
         val builder = StringBuilder(text.length)
         text.forEach { ch ->
             if (!ch.isWhitespace() && ch != '\'' && ch != '’' && ch != '-' && ch != '·' && ch != '.') {
@@ -135,8 +144,10 @@ internal object AppSearchEngine {
         return builder.toString()
     }
 
+    private val wordSeparators = Regex("""[\s\p{Z}_·.():/-]+""")
+
     private fun words(text: String): List<String> =
-        text.lowercase().split(' ', '-', '_', '·', '.', '(', ')', ':', '/').filter { it.isNotEmpty() }
+        text.lowercase().split(wordSeparators).filter { it.isNotEmpty() }
 
     private fun initialsOf(words: List<String>): String =
         if (words.size < 2) "" else words.joinToString("") { it.first().toString() }
@@ -184,8 +195,8 @@ internal object AppSearchEngine {
 
         // Korean initials and sequential syllable matching ("ㅋㅌ", "카톡").
         if (entry.labelIsHangul) {
-            if (query.isHangul) consider(koreanScore(entry.label, q))
-            query.asHangul?.let { consider(crossLayout(koreanScore(entry.label, it))) }
+            if (query.isHangul) consider(koreanScore(entry.searchLabel, q))
+            query.asHangul?.let { consider(crossLayout(koreanScore(entry.searchLabel, it))) }
         }
 
         // Latin initials: "ytm" -> YouTube Music.

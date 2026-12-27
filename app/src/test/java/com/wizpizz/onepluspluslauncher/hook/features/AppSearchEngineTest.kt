@@ -148,6 +148,46 @@ class AppSearchEngineTest {
     }
 
     @Test
+    fun decomposedHangulMatchesInQueriesLabelsAndAliases() {
+        val decomposed = "\u110F\u116E\u1111\u1161\u11BC" // 쿠팡
+        assertEquals(search("쿠팡"), search(decomposed))
+        val entry = AppSearchEngine.Entry("shop", decomposed, null, "com.shop")
+        assertEquals(decomposed, entry.label)
+        for (query in listOf("쿠팡", "ㅋㅍ", "znvkd")) {
+            val q = AppSearchEngine.Query(query)
+            assertEquals(AppSearchEngine.score(coupang, q, aliases), AppSearchEngine.score(entry, q, aliases))
+        }
+        assertEquals(listOf("쿠팡"), AppSearchEngine.parseUserAliases("$decomposed = $decomposed")["쿠팡"])
+    }
+
+    @Test
+    fun conjoiningInitialsMatchKeyboardInitials() {
+        assertEquals(search("ㅋㅋㅇㅌ"), search("\u110F\u110F\u110B\u1110"))
+        assertEquals(search("네ㅇ"), search("네\u110B"))
+        assertEquals("ㄱㅏㄳ", AppSearchEngine.normalize("\u1100 \u1161 \u11AA"))
+    }
+
+    @Test
+    fun nonBreakingSpacesPreserveWordStartsAndInitials() {
+        val entry = AppSearchEngine.Entry("ytm", "YouTube\u00A0Music", null, "com.example")
+        for (query in listOf("ym", "music")) {
+            val q = AppSearchEngine.Query(query)
+            assertEquals(AppSearchEngine.score(youtubeMusic, q, aliases), AppSearchEngine.score(entry, q, aliases))
+        }
+    }
+
+    @Test
+    fun corruptUsageRowsCannotPoisonValidLaunchCounts() {
+        val usage = UsageRanking(halfLifeMs = 1000)
+        usage.load("a\t2\t0\na\tNaN\t0\nb\tInfinity\t0\nc\t-1\t0\nd\t5\t${Long.MIN_VALUE}\n\t4\t0")
+        assertEquals(1.0, usage.valueOf("a", 1000), 0.0)
+        assertEquals(0.0, usage.valueOf("c", 0), 0.0)
+        assertEquals("a\t1.0\t1000\n", usage.serialize(1000))
+        usage.recordLaunch("b", 1000)
+        assertEquals(1.0, usage.valueOf("b", 1000), 0.0)
+    }
+
+    @Test
     fun usageDecaysOverTime() {
         val usage = UsageRanking(halfLifeMs = 1000)
         usage.recordLaunch("a", 0)

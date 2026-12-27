@@ -38,9 +38,10 @@ internal class UsageRanking(private val halfLifeMs: Long = 14L * 24 * 60 * 60 * 
         if (text.isNullOrEmpty()) return
         text.lineSequence().forEach { line ->
             val parts = line.split('\t')
-            if (parts.size != 3) return@forEach
+            if (parts.size != 3 || parts[0].isBlank()) return@forEach
             val score = parts[1].toDoubleOrNull() ?: return@forEach
             val updatedAt = parts[2].toLongOrNull() ?: return@forEach
+            if (!score.isFinite() || score <= 0.0 || updatedAt < 0L) return@forEach
             records[parts[0]] = Record(score, updatedAt)
         }
     }
