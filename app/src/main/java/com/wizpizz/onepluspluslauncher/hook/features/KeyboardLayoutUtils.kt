@@ -14,7 +14,7 @@ internal object KeyboardLayoutUtils {
     private const val JUNG_COUNT = 21
     private const val JONG_COUNT = 28
 
-    private const val CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+    const val CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
     private const val JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
     private val JONG = listOf(
         "", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ",
@@ -30,17 +30,6 @@ internal object KeyboardLayoutUtils {
         'Q' to 'ㅃ', 'W' to 'ㅉ', 'E' to 'ㄸ', 'R' to 'ㄲ', 'T' to 'ㅆ', 'O' to 'ㅒ', 'P' to 'ㅖ'
     )
 
-    private val jamoToKeys: Map<Char, String> = buildMap {
-        keyToJamo.forEach { (key, jamo) -> put(jamo, key.lowercaseChar().toString()) }
-        // Doubled consonants are shift + key; keep a single lowercase key.
-        put('ㄲ', "r"); put('ㄸ', "e"); put('ㅃ', "q"); put('ㅆ', "t"); put('ㅉ', "w")
-        put('ㅘ', "hk"); put('ㅙ', "ho"); put('ㅚ', "hl")
-        put('ㅝ', "nj"); put('ㅞ', "np"); put('ㅟ', "nl"); put('ㅢ', "ml")
-        put('ㄳ', "rt"); put('ㄵ', "sw"); put('ㄶ', "sg"); put('ㄺ', "fr"); put('ㄻ', "fa")
-        put('ㄼ', "fq"); put('ㄽ', "ft"); put('ㄾ', "fx"); put('ㄿ', "fv"); put('ㅀ', "fg")
-        put('ㅄ', "qt")
-    }
-
     private val vowelPairs: Map<String, Char> = mapOf(
         "ㅗㅏ" to 'ㅘ', "ㅗㅐ" to 'ㅙ', "ㅗㅣ" to 'ㅚ',
         "ㅜㅓ" to 'ㅝ', "ㅜㅔ" to 'ㅞ', "ㅜㅣ" to 'ㅟ', "ㅡㅣ" to 'ㅢ'
@@ -52,6 +41,16 @@ internal object KeyboardLayoutUtils {
     )
     private val finalSplit: Map<Char, Pair<Char, Char>> =
         finalPairs.entries.associate { (pair, combined) -> combined to (pair[0] to pair[1]) }
+
+    private val jamoToKeys: Map<Char, String> = buildMap {
+        keyToJamo.forEach { (key, jamo) -> put(jamo, key.lowercaseChar().toString()) }
+        for ((pair, combined) in vowelPairs + finalPairs) {
+            put(combined, getValue(pair[0]) + getValue(pair[1]))
+        }
+    }
+    private val choKeys = CHO.map(jamoToKeys::getValue)
+    private val jungKeys = JUNG.map(jamoToKeys::getValue)
+    private val jongKeys = JONG.map { if (it.isEmpty()) "" else jamoToKeys.getValue(it[0]) }
 
     /** Compose decomposed syllables, then map any unpaired modern jamo to keyboard jamo. */
     fun composeHangul(text: String): String {
@@ -81,12 +80,13 @@ internal object KeyboardLayoutUtils {
             val code = ch.code
             if (code in HANGUL_BASE..HANGUL_END) {
                 val offset = code - HANGUL_BASE
-                builder.append(jamoToKeys[CHO[offset / (JUNG_COUNT * JONG_COUNT)]])
-                builder.append(jamoToKeys[JUNG[(offset / JONG_COUNT) % JUNG_COUNT]])
-                val jong = JONG[offset % JONG_COUNT]
-                if (jong.isNotEmpty()) builder.append(jamoToKeys[jong[0]])
+                builder.append(choKeys[offset / (JUNG_COUNT * JONG_COUNT)])
+                builder.append(jungKeys[(offset / JONG_COUNT) % JUNG_COUNT])
+                builder.append(jongKeys[offset % JONG_COUNT])
+            } else if (ch in 'ㄱ'..'ㅣ') {
+                builder.append(jamoToKeys.getValue(ch))
             } else {
-                builder.append(jamoToKeys[ch] ?: ch.lowercaseChar().toString())
+                builder.append(ch.lowercaseChar())
             }
         }
         return builder.toString()

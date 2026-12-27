@@ -38,6 +38,13 @@ class AppSearchEngineTest {
     }
 
     @Test
+    fun compoundJamoAndShiftedKeysKeepLowercaseKeySequences() {
+        assertEquals("hkhohlnjnpnlml", KeyboardLayoutUtils.toKeys("ㅘㅙㅚㅝㅞㅟㅢ"))
+        assertEquals("rtswsgfrfafqftfxfvfgqt", KeyboardLayoutUtils.toKeys("ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ"))
+        assertEquals("rk rk glg tv!", KeyboardLayoutUtils.toKeys("가 까 힣 TV!"))
+    }
+
+    @Test
     fun englishKeysTypedForKoreanLabel() {
         assertEquals("naver", search("spdlqj").first())
         assertEquals("naver", search("spdlq").first())
