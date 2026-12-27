@@ -100,6 +100,19 @@ class AppSearchEngineTest {
     }
 
     @Test
+    fun repeatedAliasLinesMatchCommaSeparatedTargets() {
+        val multiline = "즐겨 찾기 = 네이버페이， Maps\n기타 = 계산기\n즐겨찾기 = 카카오톡, Maps"
+        val single = "즐겨찾기 = 네이버페이, Maps, 카카오톡, Maps\n기타 = 계산기"
+        assertEquals(AppSearchEngine.parseUserAliases(single), AppSearchEngine.parseUserAliases(multiline))
+
+        fun ranked(text: String) = AppSearchEngine.rank(
+            all.map { it.id to it }, "즐겨찾기", AppSearchEngine.buildAliases(text)
+        ) { 0.0 }.map { it.item to it.score }
+
+        assertEquals(ranked(single), ranked(multiline))
+    }
+
+    @Test
     fun singleCharacterOnlyMatchesStarts() {
         val results = search("ㅇ")
         assertFalse(results.contains("kakao"))

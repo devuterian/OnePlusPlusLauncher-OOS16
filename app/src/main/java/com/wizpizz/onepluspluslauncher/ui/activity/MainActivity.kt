@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.ArrayAdapter
+import android.widget.CompoundButton
 import android.widget.Toast
 import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.content.ContextCompat
@@ -33,6 +34,14 @@ import com.wizpizz.onepluspluslauncher.hook.features.HookUtils.PREF_USE_FUZZY_SE
 import com.wizpizz.onepluspluslauncher.utils.LocaleUtils
 import java.util.concurrent.TimeUnit
 
+internal class FeatureSwitches(private val save: (String, Boolean) -> Unit) {
+    var isBinding = true
+
+    fun listenerFor(key: String) = CompoundButton.OnCheckedChangeListener { _, checked ->
+        if (!isBinding) save(key, checked)
+    }
+}
+
 class MainActivity : Activity() {
 
     private companion object {
@@ -46,6 +55,9 @@ class MainActivity : Activity() {
     }
 
     private val prefs: YukiHookPrefsBridge by lazy { prefs() }
+    private val featureSwitches = FeatureSwitches { key, checked ->
+        prefs.native().edit { putBoolean(key, checked) }
+    }
     private lateinit var binding: ActivityMainBinding
 
     override fun attachBaseContext(newBase: Context) {
@@ -74,6 +86,7 @@ class MainActivity : Activity() {
         setupFeatureToggle(binding.leftSwipeDiscoverRedirectSwitch, PREF_LEFT_SWIPE_DISCOVER_REDIRECT)
         setupFeatureToggle(binding.autoFocusLeftSwipeRedirectSwitch, PREF_AUTO_FOCUS_LEFT_SWIPE_REDIRECT)
         setupFeatureToggle(binding.fuzzySearchSwitchNew, PREF_USE_FUZZY_SEARCH)
+        featureSwitches.isBinding = false
         setupSearchAliases()
         setupRestartLauncherButton()
         handleShortcutIntent(intent)
@@ -118,12 +131,10 @@ class MainActivity : Activity() {
     }
 
     private fun setupFeatureToggle(switch: MaterialSwitch, prefKey: String, defaultValue: Boolean = true) {
+        // Preferences own the state. Don't restore a stale view value after onCreate.
+        switch.isSaveEnabled = false
+        switch.setOnCheckedChangeListener(featureSwitches.listenerFor(prefKey))
         switch.isChecked = prefs.getBoolean(prefKey, defaultValue)
-        switch.setOnCheckedChangeListener { button, isChecked ->
-            if (button.isPressed) {
-                prefs.native().edit { putBoolean(prefKey, isChecked) }
-            }
-        }
     }
 
     override fun onPause() {

@@ -110,7 +110,7 @@ internal object AppSearchEngine {
     /** One alias per line: "맵 = 지도, maps". */
     fun parseUserAliases(text: String?): Map<String, List<String>> {
         if (text.isNullOrBlank()) return emptyMap()
-        val result = LinkedHashMap<String, List<String>>()
+        val result = LinkedHashMap<String, MutableList<String>>()
         text.lineSequence().forEach { line ->
             val separator = line.indexOf('=')
             if (separator <= 0) return@forEach
@@ -118,7 +118,9 @@ internal object AppSearchEngine {
             val targets = line.substring(separator + 1).split(',', '，')
                 .map(::normalize)
                 .filter { it.isNotEmpty() }
-            if (key.isNotEmpty() && targets.isNotEmpty()) result[key] = targets
+            if (key.isNotEmpty() && targets.isNotEmpty()) {
+                result.getOrPut(key) { mutableListOf() }.addAll(targets)
+            }
         }
         return result
     }

@@ -61,7 +61,6 @@ object SwipeDownSearchRedirectHook {
 
                         if (success == true) {
                             FuzzySearchHook.lastRedirectTime = System.currentTimeMillis()
-                            HookUtils.drawerOpenTime = System.currentTimeMillis()
 
                             cleanupPullDownAnimation(instance, launcher)
 

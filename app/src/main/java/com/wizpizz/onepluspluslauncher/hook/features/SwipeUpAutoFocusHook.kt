@@ -53,11 +53,9 @@ object SwipeUpAutoFocusHook {
 
                 val classLoader = appClassLoader ?: return@after
                 val launcher = instance
-                val view = launcher as? android.view.View
                 val now = System.currentTimeMillis()
                 if (now - lastSwipeFocusAt < 800L) return@after
                 lastSwipeFocusAt = now
-                HookUtils.drawerOpenTime = now
 
                 // Enter search mode on the same frame the drawer starts opening, so the full app
                 // grid never flashes before switching to the search layout.
@@ -91,7 +89,6 @@ object SwipeUpAutoFocusHook {
                 }
                 if (!searchModeActive) {
                     lastSwipeFocusAt = now
-                    HookUtils.drawerOpenTime = now
                     Log.d(TAG, "[AutoFocus] Fallback search mode via onScrollUpEnd")
                     HookUtils.focusSearchInputOnce(launcher, classLoader)
                 }

@@ -8,8 +8,6 @@ import com.highcapable.yukihookapi.hook.factory.current
 import com.highcapable.yukihookapi.hook.factory.field
 import com.highcapable.yukihookapi.hook.factory.toClass
 
-import java.util.ArrayList
-
 object HookUtils {
     
     // Constants
@@ -39,11 +37,6 @@ object HookUtils {
     // Coordination flag to distinguish between swipe and redirect
     @Volatile
     private var isRedirectInProgress = false
-
-    @Volatile
-    var drawerOpenTime = 0L
-    @Volatile
-    var drawerCloseTime = 0L
 
     /**
      * Mark that a redirect is in progress (used by GlobalSearchRedirectHook)
